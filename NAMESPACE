@@ -1,0 +1,7 @@
+export(anno_counts)
+export(anno_check)
+export(anno_bounds)
+S3method(print,anno_check)
+S3method(plot,anno_check)
+importFrom(graphics,plot)
+export(anno_seurat)

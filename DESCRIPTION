@@ -1,0 +1,13 @@
+Package: scAnnoCheck
+Type: Package
+Title: Sensitivity of Sample Proportion Differences to Label Changes
+Version: 0.2.0
+Author: scAnnoCheck contributors
+Maintainer: scAnnoCheck contributors <53868444+yihengp2@users.noreply.github.com>
+Description: Computes sharp finite-sample bounds and minimum relabeling
+    counts for contrasts of two group means of sample proportions with
+    fixed denominators, candidate labels and sample-specific caps.
+License: GPL-3
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Suggests: SeuratObject (>= 4.1.0)
