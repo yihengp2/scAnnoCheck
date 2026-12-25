@@ -1,51 +1,49 @@
-# scAnnoCheck 0.2.0 | GSE164378 配对注释敏感性分析
+# Paired annotation sensitivity in GSE164378
 
-输入来自 [GEO](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE164378) 的 3′ 元数据和 GSM5008738 的 ADT 原始矩阵。见 [Hao 等的原文](https://pmc.ncbi.nlm.nih.gov/articles/PMC8238499/) 中的 PBMC 实验设计。GEO time 为 0、2、7，论文图注标注第 0、3、7 天。保留原始编码，用“早期随访”表示 2，不推断准确采样日期。分析对象没有 RNA assay。
+We compared eight broad cell types across two follow-up visits in eight donors. Both annotation methods gave the same direction for all 16 contrasts. When disputed cells could switch independently between methods, **7 contrasts could reverse** and 9 retained their direction.
 
-## 从公开数据重建 Seurat 对象
+![Day 7 dendritic cell sensitivity and donor differences](results/DC_day7.png)
 
-在 analysis/GSE164378 目录运行，使用 R 4.6.2、SeuratObject 5.4.0 测试。Seurat 接口不需要加载完整 Seurat 包。
+## Data and quality checks
+
+The analysis uses the 3-prime metadata and raw antibody-derived tag (ADT) counts from GSM5008738 in [GEO series GSE164378](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE164378). The Seurat object contains only an ADT assay. GEO codes visits as 0, 2 and 7, while [Hao et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC8238499/) describe days 0, 3 and 7. We retain the original codes and call time 2 the early follow-up.
+
+All 161,764 barcodes were unique and matched. Matrix column sums and metadata totals correlated at 0.9991. Only 2,536 matched exactly, with a median difference of -22 counts across all cells. The reason remains unclear. We preserve the metadata totals in `geo_total` and normalize using matrix column sums. See [input checksums](results/inputs.csv) and [quality checks](results/qc.csv).
+
+## Reproduce the analysis
+
+Run the following in `analysis/GSE164378`. Tested with R 4.6.2 and SeuratObject 5.4.0. The first run downloads approximately 1.47 GB from GEO. Set the environment variable `SC_CACHE` to change the default cache directory, `data/`. Scripts replace matching files under `results/`.
 
 ```r
-if (!requireNamespace("SeuratObject",quietly=TRUE)) install.packages("SeuratObject")
+install.packages(c("SeuratObject", "remotes"))
 remotes::install_github("yihengp2/scAnnoCheck")
 library(scAnnoCheck)
 library(SeuratObject)
-source("prepare.R")  # GEO download, about 1.47 GB
-obj <- readRDS("data/obj.rds")
-fit <- anno_seurat(obj,label="celltype.l1",sample="donor",group="time",
-                   case=7,control=0,target="DC",candidates="pred",paired=TRUE)
+source("prepare.R")
+obj <- readRDS(file.path(Sys.getenv("SC_CACHE", "data"), "obj.rds"))
+fit <- anno_seurat(obj, label = "celltype.l1", sample = "donor", group = "time",
+                   case = 7, control = 0, target = "DC", candidates = "pred", paired = TRUE)
 print(fit)
-anno_bounds(fit,c(83,84,597))
+anno_bounds(fit, c(83, 84, 597))
 fit$plan
-plot(fit,max_budget=597)
-```
-
-传入自己的 Seurat 时，将字段名换成对象元数据的列名。candidates 可传入多个替代标签列名。NULL 意味着所有标签都允许修改。paired=TRUE 要求每位供者在两次访视都有细胞，同一供者同一访视会合并。cap 按供者和访视单独限制。每个目标单独计算，多个最坏情景不一定能同时出现。每个细胞权重是组内供者数与该供者该次访视细胞数乘积的倒数。函数只读元数据，不修改对象。
-
-## 完整重跑
-
-```r
-dir.create("data",showWarnings=FALSE)
-
-# 若要从 GEO 重新获取原始数据并训练，改用下一行，下载约 1.47 GB
-# source("prepare.R")
+plot(fit, max_budget = 597)
 source("analyse.R")
 source("verify_blocks.R")
-source("figures.R",encoding="UTF-8")
+source("figures.R", encoding = "UTF-8")
 ```
 
-默认在 results 覆盖同名文件。绘制中文需要中文字体，非 Windows 可用 Sys.setenv(SC_FONT="Noto Sans CJK SC") 指定已安装的字体。原始文件校验见 inputs.csv。所有条码唯一并完全匹配。ADT 原始列和与作者元数据总量相关 0.9991，只有 2536 个完全相同，中位差为 −22，原因未确认。对象中 geo_total 保留元数据值，归一化按矩阵列和重算。
+For your own object, use the corresponding metadata column names. The function only reads metadata. Pass one or more alternative label columns to `candidates`, or use `NULL` to allow unrestricted changes. Paired mode requires both visits for every donor and pools cells within each donor and visit. Caps apply separately to each donor-visit. Each cell has weight 1 divided by the product of the number of donors and the cell count for that donor-visit. Each target is analyzed separately.
 
-## 模型与验证
+## Model and validation
 
-以 celltype.l1 八类为参照，每次留出一位供者的所有访视，使用其他七人的作者标签训练多输出岭回归。输入为 228 个蛋白的 log1p(每细胞计数 / 总数 × 10000)，截距不惩罚，平方误差按训练细胞数取均值，岭系数 0.01，无调参。pred、second 为得分最高和次高的类型，分数不是概率。作者标签也参考蛋白信息。96.98% 是细胞加权的一致率，没有外部金标准。
+For each held-out donor, we excluded all visits and trained a multi-output ridge regression on the other seven donors using the eight published `celltype.l1` classes. Each of 228 features was transformed as `log1p(10000 * count / cell_total)`. The model used mean squared loss over training cells, an unpenalized intercept and a fixed ridge coefficient of 0.01. The two highest scores determine `pred` and `second`. The scores are uncalibrated. Cell-weighted agreement was 96.98%. The published labels also use protein information, so agreement cannot establish accuracy against an independent standard.
 
-主分析从作者标签出发，仅允许按 pred 切换。每项预算最多是目标类型归属不同的细胞数。两个时间点的样本比例先在供者内作差再取均值。16 项中整套替换方向一致，9 项在所有允许的逐细胞替换下方向不变。对每项枚举 16 份样本各选一套标签的 65536 种组合，共 1048576 次检查，全部符合对应预算的边界。这是可行方案下的计算核对，不能估计真实覆盖率。另从 pred 出发只允许次选标签，按实际分歧数给预算，作为候选集敏感性补充。无显著性检验或因果推断。
+We averaged follow-up minus baseline proportions across donors. Starting from published labels, each cell could switch to its ADT prediction. The maximum relevant budget equals the number of cells with disputed target membership. In a secondary analysis, cells could switch from their first to second ADT choice under the same budget.
 
-- contrasts.csv 包含两套差异、分歧数、最少修改、严格反向数、上下界、次选分析及供者方向一致数。除 minimum_pct 为百分数，其余效应和上下界为比例。Inf 为约束下无解。
-- blocks.csv 为整份样本切换结果。changed 表示失去原方向的组合数，不是概率。block_minimum 是这种约束下最少需要改变的目标归属数量。
-- labels.csv、counts.csv、paired.csv、plans.csv、curves.csv 分别保存逐细胞标签、样本计数、配对差异、一种最小方案和绘图数据。
-- confusion.csv 与 agreement.csv 为模型和作者标签的对照。
+For each contrast, we also enumerated all 65,536 ways to choose one annotation source for each of 16 donor-visits. All 1,048,576 checks fell within the corresponding cell-level bounds. This verifies computations under these constraints. It does not establish real-world coverage, statistical significance or causality.
 
+## Results
 
+- [contrasts.csv](results/contrasts.csv) contains both estimates, disagreement counts, thresholds, bounds, secondary results and donor agreement counts. Effects and bounds are proportions. `minimum_pct` is a percentage. `Inf` indicates no feasible solution.
+- [blocks.csv](results/blocks.csv) summarizes whole-sample switches. `changed` counts combinations that lose the original direction. `block_minimum` counts the fewest target membership edits among such combinations. Combination counts do not estimate probabilities.
+- The scripts also generate `labels.csv`, `counts.csv`, `paired.csv`, `plans.csv` and `curves.csv` for individual labels, sample counts, paired differences, example optimal plans and plotting data. `confusion.csv` and `agreement.csv` compare the two sources.
